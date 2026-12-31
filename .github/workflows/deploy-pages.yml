@@ -1,0 +1,38 @@
+name: Deploy KSE Hub to Cloudflare Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['KSE-Hub-V5-Cloudflare.zip']
+permissions:
+  contents: read
+concurrency:
+  group: kse-hub-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and extract public site
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile
+          with zipfile.ZipFile('KSE-Hub-V5-Cloudflare.zip') as archive:
+              allowed = ('assets/', 'ksiazka/')
+              for name in archive.namelist():
+                  path = pathlib.PurePosixPath(name)
+                  assert not path.is_absolute() and '..' not in path.parts
+                  assert name in ('index.html', '404.html', '_headers') or name.startswith(allowed), name
+                  assert path.suffix.lower() not in ('.pdf', '.epub', '.env', '.pem', '.key'), name
+              archive.extractall('public')
+          assert pathlib.Path('public/index.html').is_file()
+          assert pathlib.Path('public/ksiazka/index.html').is_file()
+          PY
+      - name: Deploy production Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '0861688accb3020aedb98a50a9c1c528'
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.177.0 pages deploy public --project-name=kurasoftwareenterprise --branch=main
